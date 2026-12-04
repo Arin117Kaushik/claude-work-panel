@@ -1,4 +1,4 @@
-# work-log script version: 5
+# work-log script version: 6
 """Claude's helper for the /work panel. Usage:
   plan.py new "goal" "phase 1|first step" "phase 2" ...   start a task, bar resets to 0 (first phase is 'doing')
   plan.py add "phase" ["phase" ...]            more steps for the SAME task: the bar keeps going, it never restarts
@@ -85,8 +85,12 @@ elif cmd == "did":
     if p.get("total") and p["done"] >= p["total"]: finish()
 elif cmd == "stat":
     v = int(a[1]) if a[1].lstrip("-").isdigit() else a[1]
+    old = next((x for x in p.get("stats", []) if x["label"] == a[0]), {})
+    since = old["since"] if old.get("value") == v and old.get("since") else now  # a repeat is a heartbeat: the stuck clock keeps running
     st = [x for x in p.get("stats", []) if x["label"] != a[0]]
-    p["stats"] = st + [{"label": a[0], "value": v}]
+    p["stats"] = st + [{"label": a[0], "value": v, "since": since, "at": now}]
+elif cmd == "unstat":  # drop a stat that is no longer part of this task
+    p["stats"] = [x for x in p.get("stats", []) if x["label"] != a[0]]
 elif cmd == "next":
     ph = p["phases"]; i = next((k for k, x in enumerate(ph) if x["state"] == "doing"), -1)
     if i >= 0: finish_phase(ph[i])

@@ -32,4 +32,14 @@ bd = json.loads((f.parent / "badges.json").read_text(encoding="utf-8"))
 assert bd["count"] == 1 and bd["log"][0]["result"] == "sent the application"
 run("done")  # finishing again earns nothing more
 assert json.loads((f.parent / "badges.json").read_text(encoding="utf-8"))["count"] == 1
+# stats remember when the value last changed (since) and when it was last reported (at), so the panel can show stuck time
+run("new", "stats", "a")
+run("stat", "Read", "1 of 9"); s0 = plan()["stats"][0]
+assert s0["since"] and s0["at"]
+p = plan(); p["stats"][0]["since"] = p["stats"][0]["at"] = 1; f.write_text(json.dumps(p), encoding="utf-8")
+run("stat", "Read", "1 of 9")  # same value: a heartbeat, so since stays put and at moves
+s1 = plan()["stats"][0]; assert s1["since"] == 1 and s1["at"] > 1, s1
+run("stat", "Read", "2 of 9")  # new value: since moves
+assert plan()["stats"][0]["since"] > 1
+run("unstat", "Read"); assert plan()["stats"] == []
 print("ok")

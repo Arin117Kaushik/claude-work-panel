@@ -6,7 +6,7 @@ import { STATE_ITEM, ballFor, healTray, icon, timerBall, trayHeight, trayWidth }
 import { PANEL_HEAD } from './panelbg'
 import { BADGE_NAMES } from './sprites'
 import { countLine, tallyLines, words } from './words'
-import type { Activity, AgentRow, Badges, Live, Plan, Progress } from '../types'
+import type { Activity, AgentRow, Badges, Live, Plan, Progress, Stat } from '../types'
 
 // data lives in ~/.claude/adhd-progress, under the user's home folder
 const dir = async ($: { env: { get: (n: string) => Promise<string | undefined> } }) =>
@@ -21,7 +21,7 @@ const planRule = (d: string) => `The user watches a live progress panel (/work) 
 python "${d}plan.py" work "goal" TOTAL unit   (a countable job: emails, files, rows)
 python "${d}plan.py" new "goal" "phase 1" "phase 2"   (a bigger job with steps)
 The bar is ONE trip for the whole task, however many steps or replies it takes. If a plan is already running and the work continues or grows, run plan.py add "phase" to extend it. Never run new for the next step of the same task; new is only for an unrelated task.
-While working, report real numbers: plan.py did N, plan.py stat "Label" value (found, done, left alone). Run plan.py next "what got done" as each phase finishes, never batch them at the end. When the whole task is finished, run plan.py done "what got done" so nothing is left showing as unfinished. When you need the user to answer or approve something, run plan.py you "what you need" before asking, and plan.py go once they have replied. A gym badge is earned only for real work. Run plan.py earns "the concrete result" before finishing a task ONLY when all three are true: it moves a real goal (job hunt, client or paid work, a skill shown in a shipped project, a health habit done), it produced a concrete result you can point to (something sent, shipped, finished or completed), and it took real effort (3 or more steps, or about 20 or more minutes of work). Never for chores or utility jobs (cleaning a drive, sorting files), meetings attended, reading, or a task made up just to tick it. You decide, not the user. A new task means a new plan. Name phases and describe work in plain action words a stranger would understand, like Searching the web, Reading the page, Drafting the post, Checking the draft. The panel counts searches, pages read and files changed by itself, so do not report those with stat. Keep the words short and plain.`
+While working, report real numbers: plan.py did N, plan.py stat "Label" value (found, done, left alone). Write progress as "X of Y" so the panel can time it: it shows how long a count has not moved, turns amber after 1 minute and red after 3, and red when no update came for 45 seconds. Any script or command that runs longer than 15 seconds must post its count every 15 seconds on a timer (a heartbeat thread or loop), counting finished items, never only at milestones; repeating the same value is fine and keeps the stuck clock honest. Check a long command is really advancing within a few minutes and never wait on silence. The panel and your replies cover only what the user asked in this conversation: do not add phases or stats for background chores, scheduled jobs or work they did not mention, and drop stale ones with plan.py unstat "Label". Run plan.py next "what got done" as each phase finishes, never batch them at the end. When the whole task is finished, run plan.py done "what got done" so nothing is left showing as unfinished. When you need the user to answer or approve something, run plan.py you "what you need" before asking, and plan.py go once they have replied. A gym badge is earned only for real work. Run plan.py earns "the concrete result" before finishing a task ONLY when all three are true: it moves a real goal (job hunt, client or paid work, a skill shown in a shipped project, a health habit done), it produced a concrete result you can point to (something sent, shipped, finished or completed), and it took real effort (3 or more steps, or about 20 or more minutes of work). Never for chores or utility jobs (cleaning a drive, sorting files), meetings attended, reading, or a task made up just to tick it. You decide, not the user. A new task means a new plan. Name phases and describe work in plain action words a stranger would understand, like Searching the web, Reading the page, Drafting the post, Checking the draft. The panel counts searches, pages read and files changed by itself, so do not report those with stat. Keep the words short and plain.`
 
 const CELLS = 40
 
@@ -114,6 +114,22 @@ const statusOf = (pl: Plan | null, lv: Live) => {
 }
 const hhmm = (sec: number) => new Date(sec * 1000).toTimeString().slice(0, 5)
 const minsText = (sec: number) => (sec < 90 ? `${Math.max(1, Math.round(sec))} sec` : `${Math.round(sec / 60)} min`)
+// exact running time, "45s", "3m 10s", "1h 5m", so a stall is visible second by second
+const dur = (sec: number) => {
+  const s = Math.max(0, Math.round(sec))
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+}
+// a counted stat ("12 of 40") that is not finished: green while moving, amber after 1 min with no change, red after 3 min,
+// and red when its reporter has gone quiet for 45s, because a silent counter looks the same as a slow one
+const statLine = (x: Stat, t: number): { text: string; color: string } => {
+  const m = String(x.value).match(/(\d+)\s+of\s+(\d+)/)
+  const base = `${x.label}: ${x.value}`
+  if (!m || !x.since || Number(m[1]) >= Number(m[2])) return { text: base, color: ACCENT }
+  const still = t - x.since
+  const quiet = x.at ? t - x.at : 0
+  const tail = quiet >= 45 ? `no update for ${dur(quiet)}` : still >= 60 ? `no change for ${dur(still)}` : `moved ${dur(still)} ago`
+  return { text: `${base}  ·  ${tail}`, color: quiet >= 45 || still >= 180 ? RED : still >= 60 ? AMBER : GREEN }
+}
 const mondayOf = () => { const d = new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 const mmss = (ms: number) => `${Math.floor(Math.max(0, ms) / 60000)}:${String(Math.floor(Math.max(0, ms) / 1000) % 60).padStart(2, '0')}`
@@ -496,7 +512,7 @@ export const register: Register = on => {
     ))
     const cur = pl?.phases.find(x => x.state === 'doing')
     const curNo = pl ? pl.phases.findIndex(x => x.state === 'doing') + 1 : 0
-    const onStep = cur?.since ? `on this step for ${Math.max(1, Math.round((now / 1000 - cur.since) / 60))} min` : ''
+    const onStep = cur?.since ? `on this step for ${dur(now / 1000 - cur.since)}` : ''
     const chip = <Text color={badge.color} bold>{`${badge.dot} ${badge.label}`}</Text>
     // a clock you can see, because time slips by unnoticed: when it started and how long it has been
     const clock = pl?.startedAt
@@ -578,9 +594,10 @@ export const register: Register = on => {
               )
             })}
             {onStep && !finished && <Text color={MUTED}>{onStep}</Text>}
-            {pl?.stats?.map((x, i) => (
-              <Text key={`s${i}`} color={ACCENT}>{`${x.label}: ${x.value}`}</Text>
-            ))}
+            {pl?.stats?.map((x, i) => {
+              const s = finished ? { text: `${x.label}: ${x.value}`, color: ACCENT } : statLine(x, t)
+              return <Text key={`s${i}`} color={s.color}>{s.text}</Text>
+            })}
           </Box>
         ), 'escape-rope')}
         {hasActivity && card('ACTIVITY', PINK, LINE, (

@@ -1,7 +1,7 @@
 export type Job = { name: string; state: string; detail: string }
 export type Progress = { percent: number; label: string; jobs?: Job[] }
 export type Phase = { name: string; state: 'done' | 'doing' | 'todo'; note?: string; since?: number; took?: number }
-export type Stat = { label: string; value: string | number }
+export type Stat = { label: string; value: string | number; since?: number; at?: number } // since: value last changed, at: last reported (unix sec)
 export type Plan = { goal: string; phases: Phase[]; total?: number; done?: number; unit?: string; stats?: Stat[]; win?: string; you?: string; updated?: number; session?: string; tasksDone?: number; status?: 'working' | 'waiting' | 'paused' | 'done'; reason?: string; startedAt?: number; finishedAt?: number; earns?: string }
 export type Live = { state: 'idle' | 'working' | 'waiting' | 'paused' | 'done' | 'stopped' | 'problem'; reason: string; guess: boolean; at: number }
 export type Badges = { week: string; count: number; log?: { goal: string; result: string; date: string }[] }
